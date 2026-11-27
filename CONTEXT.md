@@ -133,7 +133,7 @@ Review to Astra in his LOCAL.md.
 2026-11-27: v1.6.0 released (maintainer's go 2026-11-27 19:06), from branch `v1.6-fixes`: (1) bench no longer adds
 `reasoning_output_tokens` to output: Codex `output_tokens` already include them (total = input + output in
 38/38 session logs); the old test expecting the doubled count was wrong. Historical Codex rows in `results.tsv`
-still carry the double count (~5% extra output charge); re-bench or backfill is the maintainer's call.
+still carry the double count (~5% extra output charge); the maintainer chose to leave them (2026-11-27).
 (2) An incomplete catalog never moves a route: an empty read keeps the last good list (and empty lists saved by
 v1.5 are cleared), and a model whose catalog CLI is installed but unread is unknown, not gone, so its override
 stays and the holder doesn't fail over. Tests use a list without the holder to mean "holder gone". Tests first,
