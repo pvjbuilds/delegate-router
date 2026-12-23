@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.7.0 (2026-12-23)
+
+Coming from v1.6 or older: `git pull`, then run `./install.sh` once to turn the new settings on.
+
+**Added**
+- **Newer versions take over.** When your CLI lists a newer version of a routed model and it answers a one-word,
+  read-only test call, every row uses it. `AUTO_UPGRADE`, asked at install, default yes; an existing install only hears
+  about them until you re-run the installer. ROUTING.md is never written, and LOCAL.md still wins.
+- **Self-update**, off by default (`AUTO_UPDATE_SELF`): fast-forwards your clone to the newest release tag on the official
+  `main`. Local edits, own commits, other branches and forks are left alone, with a line in `status`.
+- A new install names what the map doesn't cover on its first check, instead of marking everything as known.
+- `Never route:` line in ROUTING.md: a family listed there is never picked, proposed or announced.
+
+**Fixed**
+- All eight rows move on when a model is retired. Images, Media and Single-file text were never checked, so they still
+  pointed at Gemini 3.8 Flash weeks after `agy` dropped it.
+- False `NEW RELEASE` lines such as `gpt-6-for`: a name used twice on a page looked new on the second check. Without Jev, a
+  name must now be in one of your CLIs or be a newer version of a known family.
+- A route switched on scores goes back to the map when the map's own first pick changes.
+- A score check that fails while the machine is offline says so and runs again after 1 h, not 12.
+- Bench: works with Claude Code 2.1.355, keeps finished rows when a CLI fails, records a Gemini model's effort from its ID,
+  and `--selfcheck` no longer trips on stale bytecode.
+
+**Routes** (the maintainer's picks, 2026-12-23)
+- Claude Opus 5.6 at low effort replaces Claude Opus 5.5 at medium as the Claude delegate.
+- Must be right: GPT-6.2 Sol at high effort first, Claude Opus 5.6 second.
+- Hard reasoning and Review: GPT-6.3 Astra at high effort.
+- The Gemini rows move from Gemini 3.8 Flash, which `agy` no longer offers, to Gemini 4 Hydrogen.
+- Claude Sonnet is never routed. Gemini Helium is listed, not routed.
+- These are direct picks; the new efforts were not benched for their rows.
+
 ## v1.6.0 (2026-11-27)
 
 **Fixed**

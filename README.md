@@ -32,9 +32,10 @@ No proxy, no API keys, no account with us. It runs on the coding CLIs you alread
   model on *another* of your subscriptions first, so your main agent's quota isn't spent twice.
 - **Routing by task, not by habit.** [ROUTING.md](skills/delegate/ROUTING.md) maps each kind of
   task to an ordered list of models, chosen on independent benchmarks and on cost per task.
-- **Routes that keep up on their own.** Every 12 hours your own agent notices new models in your
-  CLIs and the vendors' release notes, scores them on free public benchmarks, and tells you
-  when one should take over a route. No vendor keeps it current; your machine does.
+- **Newer versions take over on their own.** When your own CLI lists a newer version of a routed
+  model (GPT-6.1 Terra to 6.2 Terra, Opus 5.6 to 5.7) and it answers a one-word test call, your
+  machine switches to it. The installer asks first; one setting turns it off. A new *kind* of
+  model is named and waits for the map ([exceptions](#what-happens-on-its-own-and-what-doesnt)).
 - **Honest cost per task.** Route switches are decided on what a model spent on real bench
   tasks, with cached input priced at the cache-hit rate (labs bill cache reads at 2.5–10% of
   the input price, and they are most of an agent's input).
@@ -42,8 +43,10 @@ No proxy, no API keys, no account with us. It runs on the coding CLIs you alread
   verifiable, contained), a never-delegate list (debugging, architecture, security code,
   anything under ~40 lines), and a delegate's "done" never counts as evidence.
 
-**New in v1.6.0:** the bench counts Codex reasoning tokens once, and a model catalog that comes
-back empty or unread no longer moves a route. Gemini 4 Hydrogen is benched, not routed yet. See the
+**New in v1.7.0:** newer versions of a routed model take over after a test call, every row (not
+five of eight) moves on when a model is retired, a new install hears what the map misses on day
+one, and delegate-router can update itself if you allow it. **Coming from v1.6 or older? Run
+`git -C ~/.delegate-router pull`, then `./install.sh` once to turn these on.** See the
 [changelog](CHANGELOG.md).
 
 ## Requirements
@@ -75,9 +78,11 @@ default; `--yes` takes every default. Re-running it keeps your earlier answers.
 |---|---|---|
 | Install for Claude Code? | yes, if found | Links `~/.claude/skills/delegate`; no removes that link |
 | Install for Codex CLI? | yes, if found | Links `~/.agents/skills/delegate`; no removes that link |
-| Background checks for new models? | yes | At most every 12 h, only when the skill runs. No daemon, no cron. |
+| Background checks for new models? | yes | At most every 12 h (1 h after a check that found no network), only when the skill runs. No daemon, no cron. |
 | Update the CLI and probe a new model? | no | Updates through the channel the CLI came from (Homebrew cask, npm, or its own updater), then sends a one-word, read-only probe |
 | Turn on Jev? | no | See [Jev](#jev-the-cheapest-judge-in-your-stack) |
+| Switch to newer versions on its own? | yes (`--yes` on an older install: no) | Sends a newer version of a routed model one read-only, one-word call on your plan, then uses it. Needs background checks |
+| Update delegate-router itself? | no | Fast-forwards this clone to the newest release tag on this repo's `main`; never touches local edits |
 
 If `claude` is installed, the installer also links the `opus-implementer` agent into
 `~/.claude/agents`: both hosts use it to reach Claude Opus.
@@ -104,8 +109,8 @@ Restart Claude Code or Codex after installing.
 Paste this into Claude Code or Codex:
 
 > Install delegate-router: clone https://github.com/pvjbuilds/delegate-router to
-> ~/.delegate-router, run `~/.delegate-router/install.sh --yes`, show me the two snippets it
-> prints, and tell me to restart.
+> ~/.delegate-router, run `~/.delegate-router/install.sh --yes`, tell me which automatic settings
+> it turned on, show me the two snippets it prints, and tell me to restart.
 
 `--yes` takes every default and asks nothing. The agent should not apply the printed snippets
 for you: they change your own settings.
@@ -125,15 +130,17 @@ map ("send this to Gemini").
 
 | Task | First choice | Fallback |
 |---|---|---|
-| Bulk code from a spec | GPT-6.1 Terra (Codex) | GPT-6.2 Sol, then Claude Opus 5.5 |
-| Must be right, or the first pick failed | Claude Opus 5.5 | GPT-6.2 Sol |
-| Trivial mechanical edits | GPT-6 Luna (Codex) | Claude Opus 5.5 |
-| Images, screenshots, scanned pages | GPT-6.1 Terra (Codex) | Gemini 3.8 Flash |
-| PDFs, video, audio, long documents | Gemini 3.8 Flash (agy) | Claude Opus 5.5 |
-| Hard reasoning, security and design review (read-only) | GPT-6.2 Astra (Codex) | Claude Opus 5.5 |
+| Bulk code from a spec | GPT-6.1 Terra (Codex) | GPT-6.2 Sol, then Claude Opus 5.6 |
+| Must be right, or the first pick failed | GPT-6.2 Sol at high effort (Codex) | Claude Opus 5.6 |
+| Trivial mechanical edits | GPT-6 Luna (Codex) | Claude Opus 5.6 |
+| Images, screenshots, scanned pages | GPT-6.1 Terra (Codex) | Gemini 4 Hydrogen |
+| PDFs, video, audio, long documents | Gemini 4 Hydrogen (agy) | Claude Opus 5.6 |
+| One file of text, no repo access | Gemini 4 Hydrogen (agy) | GPT-6.2 Sol |
+| Hard reasoning | GPT-6.3 Astra at high effort (Codex) | none: your main agent does it |
+| Security and design review (read-only) | GPT-6.3 Astra at high effort (Codex) | Claude Opus 5.6 |
 
 Your main agent's own plan is skipped where the row has an alternative, so the work lands on
-another subscription: on a Codex host, bulk code goes to Claude Opus 5.5; on a Claude Code host,
+another subscription: on a Codex host, bulk code goes to Claude Opus 5.6; on a Claude Code host,
 it stays on GPT-6.1 Terra. **Must be right** and **Trivial edits** keep their order on every
 host. To keep your own plan first, say so in your [LOCAL.md](#your-own-rules).
 
@@ -174,8 +181,8 @@ The key is never read from a file in this repo, never written to config and neve
 git -C ~/.delegate-router pull
 ```
 
-That brings new rules, tasks and bench results. Between releases, `model_watch.py` tells you
-what's new, routes included:
+That brings new rules, tasks and bench results; `AUTO_UPDATE_SELF=1` does it for you, releases
+only. Between releases, `model_watch.py` keeps the models current:
 
 ```bash
 python3 ~/.delegate-router/skills/delegate/scripts/model_watch.py status
@@ -183,15 +190,41 @@ python3 ~/.delegate-router/skills/delegate/scripts/model_watch.py status
 
 - `status` makes no network calls itself. It lists your delegate CLIs, any new release it
   found, and any model your CLIs list that ROUTING.md doesn't cover yet. With background checks
-  on, it also starts `run --if-due` in the background, which goes online at most every 12 h.
+  on, it also starts `run --if-due` in the background, which goes online at most every 12 h
+  (1 h after a check that found no network).
 - `run` does the checking: model catalogs (`codex debug models`, `agy models`, Anthropic's
   models page) and five vendor release-note pages. It's capped at 10 names, and every step,
   CLI update and probe included, stops at 15 minutes.
 - `ack` marks everything current as reviewed.
 
-### Routes that keep themselves current
+### What happens on its own, and what doesn't
 
-The background check re-checks five routes against a fresh benchmark snapshot, each on the
+| Event | What delegate-router does |
+|---|---|
+| A newer version of a routed model shows up in your CLI | `AUTO_UPGRADE=1`: one test call, then every row uses it. If it doesn't answer, it's tried again after 24 h. `0`: `status` says it's available |
+| A routed model is retired | Its newer version takes over; with none, the next model in that row does. All eight rows |
+| A new kind of model shows up (say, Gemini Helium) | `status` names it. It gets no route until ROUTING.md covers it, unless you set `AUTO_ROUTE=1` and it wins on your bench results |
+| A model scores better than the one in a row | See the next section. With free score data this rarely moves a route today |
+| A new delegate-router release | `AUTO_UPDATE_SELF=1`: fast-forward to its tag. `0`: `git pull` |
+
+- An upgrade keeps the row's effort. A newer version can cost more of your quota or behave
+  differently; every switch stays visible in `status`, and `AUTO_UPGRADE=0` undoes it at once.
+- A newer version that failed a bench task an older one passed is never switched to.
+- After an Opus upgrade, Claude Code calls the delegate by the `opus` alias (its Agent tool takes no
+  exact ID), so it can reach a newer Opus some hours before the check has tested it.
+- At most three test calls per check, upgrades and new releases together. A model that stops working is dropped for a day
+  (`model_watch.py refused <model>`; the skill does this for you).
+- To stay on an exact version, say so in your [LOCAL.md](#your-own-rules).
+- Self-update runs new code from this GitHub repository, exactly as `git pull` does, and trusts
+  whoever controls it; release tags aren't signed. It takes only `vX.Y.Z` tags on the official `main`
+  and skips, with a line in `status`, if you have local edits, your own commits, another
+  branch or a fork.
+- All of it happens in the background check, which only starts when the skill runs. With
+  `BACKGROUND=0`, run `model_watch.py run` yourself.
+
+### Routes re-checked on benchmarks
+
+The background check also compares five routes with a fresh benchmark snapshot, each on the
 score that fits its job:
 
 | Route | Judged on |
@@ -216,11 +249,12 @@ no published cache price, put both sides on the full input rate, so neither is f
   more per token; `status` prints the bench command and says the cost per task is not measured.
 - A model that failed a task the holder passed is never put forward: a check on real tasks
   beats any benchmark.
-- If a route's model drops out of your CLIs, the next candidate in that row moves up.
+- A model on ROUTING.md's `Never route:` line is never put forward, and a route switched earlier
+  goes back to the map when the map's own first pick changes.
 
 The scores come from Artificial Analysis when `ARTIFICIAL_ANALYSIS_API_KEY` is set (environment,
-or the macOS keychain). A free key reads AA's free tier, which today scores only the Review row;
-no paid source is ever needed. Without a key, BenchLM's public data is used; it has no prices,
+or the macOS keychain). A free key reads AA's free tier, which today can score at most the Review
+row; no paid source is ever needed. Without a key, BenchLM's public data is used; it has no prices,
 so it only proposes models your bench already passed. `routes` prints just these lines; `ack`
 clears proposals and notices, except `scores:` lines (the score source failed, or a row could
 not be judged), which every route check rewrites.
@@ -276,9 +310,9 @@ This removes only its own links. Add `--purge` to also delete the config and sta
 ## How routes are tested (maintainer only)
 
 You don't run this: these runs are the maintainer's and cost you nothing. When a new model
-ships, the maintainer runs it through the bench against the model that holds the route now,
-and the result reaches you in your next `git pull`. Benchmarks pick a new model's first route;
-the bench decides whether it keeps it.
+ships, the maintainer normally runs it through the bench against the model that holds the route
+now, and the result reaches you in your next `git pull`. The maintainer can also pick a model
+directly, as on 2026-12-23; ROUTING.md marks those picks.
 
 Ten routine tasks, each with a hidden check that grades a temp copy of the model's work:
 
@@ -308,7 +342,7 @@ appends pass, seconds, input, output and cached-input tokens per task to `bench/
 `--task 6` runs one task. `--selfcheck` runs no model: for each task with a reference answer in
 `ref/` (tasks 6–10), it proves the check fails on the untouched files and passes on that answer.
 
-Latest run (2026-11-20): GPT-6.2 Sol (high and medium), GPT-6.2 Astra low and GPT-6 Astra low
+Last full comparison (2026-11-20): GPT-6.2 Sol (high and medium), GPT-6.2 Astra low and GPT-6 Astra low
 all passed 10/10, as GPT-6.1 Sol high and GPT-6.1 Terra medium did on 2026-10-27. The bench
 doesn't yet test the long agentic work where trackers separate the stronger models.
 
@@ -338,9 +372,9 @@ Claude Code keeps the planning and the review.
 
 ### Which model does it pick when my main agent is Codex?
 
-The first model in the row that runs on another plan: Claude Opus 5.5 for bulk code and review,
-Gemini 3.8 Flash for images. Trivial edits stay on GPT-6 Luna, and "must be right" work stays
-on Claude Opus 5.5. If nothing on another plan is installed, it uses your own plan and says so.
+The first model in the row that runs on another plan: Claude Opus 5.6 for bulk code and review,
+Gemini 4 Hydrogen for images. Trivial edits stay on GPT-6 Luna, and "must be right" work stays
+on GPT-6.2 Sol, unless that is the model you are running: then it goes to Claude Opus 5.6. If nothing on another plan is installed, it uses your own plan and says so.
 
 ### What is Jev, and do I need it?
 
@@ -356,8 +390,10 @@ API keys and no proxy. The host agent writes the spec and checks the diff itself
 
 ### How does it keep up when OpenAI, Anthropic or Google ship a new model?
 
-The 12-hour check reads your CLIs' model lists and the vendors' release notes, scores new
-models on free public benchmarks, and proposes or applies a route change only when the newcomer
+If it's a newer version of a model you already route to, the 12-hour check sends it one test call
+and switches (the installer asks; `AUTO_UPGRADE`). If it's a new kind of model, `status` names it and
+the next release of the map places it. Separately, the check scores models on free public
+benchmarks where a score exists, and proposes or applies a route change only when the newcomer
 beats the current holder on the right benchmark (within a 1% tie margin, for less money) at no more cost per task, or, when it has not been benched (or no price is known), scores higher at no more per token. The exact rules are under "Applied" and "Proposed" above.
 
 ### Why a clone and an install script, not a plugin?
@@ -386,8 +422,8 @@ Claude Code · use your Claude plan in Codex · spread work across subscriptions
 save tokens · token optimization · prompt caching · cached input pricing · reduce AI coding cost ·
 cost per task · model release watcher · new model alerts · benchmark-driven routing ·
 self-updating routes · Jev · TypeSafe Jev · typed judgement model · file ranking · OpenAI Codex ·
-Google Gemini · Anthropic Claude · Antigravity CLI · agy · Claude Opus 5.5 · GPT-6.2 Sol ·
-GPT-6.2 Astra · GPT-6.1 Terra · GPT-6 Luna · Gemini 3.8 Flash · model benchmark · LLM eval
+Google Gemini · Anthropic Claude · Antigravity CLI · agy · Claude Opus 5.6 · GPT-6.2 Sol ·
+GPT-6.3 Astra · GPT-6.1 Terra · GPT-6 Luna · Gemini 4 Hydrogen · model benchmark · LLM eval
 
 ## License
 

@@ -84,7 +84,7 @@ say
 
 # 3. Choices
 bg=0; up=0; jev=0
-ask "Check for new model releases in the background (at most every 12 h, when the skill runs)?" "$(yn "$(prev BACKGROUND 1)")" && bg=1
+ask "Check for new model releases in the background (at most every 12 h, or 1 h after a check with no network; only when the skill runs)?" "$(yn "$(prev BACKGROUND 1)")" && bg=1
 if ask "When a new model is announced, update that CLI and run a one-word read-only probe?" "$(yn "$(prev AUTO_UPDATE_CLI 0)")"; then up=1; fi
 say
 say "Jev (optional, TypeSafe, paid per call, about \$0.0001 each): judges release notes and"
@@ -104,6 +104,18 @@ if ask "Turn on Jev?" "$(yn "$(prev JEV 0)")"; then
   fi
 fi
 
+say
+nw=0; self=0
+say "Newer versions: when your own CLI lists a newer version of a model in the map (say Opus 5.6 to 5.7),"
+say "the background check sends it a one-word, read-only test call on your plan, then uses it instead."
+# --yes on an install that never saw this question must not switch it on unasked
+def=1; [ "$YES" = 1 ] && [ -e "$CONF" ] && def=0
+if ask "Switch to newer versions on its own?" "$(yn "$(prev AUTO_UPGRADE "$def")")"; then
+  nw=1; say "  on     AUTO_UPGRADE=0 in $CONF turns it off"
+  [ "$bg" = 1 ] || say "  NOTE   Background checks are off, so this only happens when you run model_watch.py run"
+fi
+if ask "Update delegate-router itself when a new release is out (code from its GitHub repository)?" "$(yn "$(prev AUTO_UPDATE_SELF 0)")"; then self=1; fi
+
 # 4. Config: keep any lines we don't own (e.g. CODEX_BIN). A symlinked config belongs to
 # someone else (dotfiles), and so does a file without our first line: leave both alone.
 MARK="# Written by install.sh; re-run it to change these. See config.example.env."
@@ -111,7 +123,8 @@ mkdir -p "$CONF_DIR"
 if [ -L "$CONF" ] || { [ -e "$CONF" ] && [ "$(head -n 1 "$CONF")" != "$MARK" ]; }; then
   say
   say "  SKIP   $CONF wasn't written by this installer; leaving it. Set these in it yourself:"
-  say "         INSTALL_CLAUDE_CODE=$cc INSTALL_CODEX=$cx BACKGROUND=$bg AUTO_UPDATE_CLI=$up JEV=$jev"
+  say "         INSTALL_CLAUDE_CODE=$cc INSTALL_CODEX=$cx BACKGROUND=$bg AUTO_UPDATE_CLI=$up"
+  say "         AUTO_UPGRADE=$nw AUTO_UPDATE_SELF=$self JEV=$jev"
 else
 tmp="$(mktemp "$CONF_DIR/.config.XXXXXX")"
 {
@@ -120,8 +133,10 @@ tmp="$(mktemp "$CONF_DIR/.config.XXXXXX")"
   say "INSTALL_CODEX=$cx"
   say "BACKGROUND=$bg"
   say "AUTO_UPDATE_CLI=$up"
+  say "AUTO_UPGRADE=$nw"
+  say "AUTO_UPDATE_SELF=$self"
   say "JEV=$jev"
-  [ -f "$CONF" ] && grep -Ev '^[[:space:]]*(#|(INSTALL_CLAUDE_CODE|INSTALL_CODEX|BACKGROUND|AUTO_UPDATE_CLI|JEV)[[:space:]]*=)' "$CONF" || true
+  [ -f "$CONF" ] && grep -Ev '^[[:space:]]*(#|(INSTALL_CLAUDE_CODE|INSTALL_CODEX|BACKGROUND|AUTO_UPDATE_CLI|AUTO_UPGRADE|AUTO_UPDATE_SELF|JEV)[[:space:]]*=)' "$CONF" || true
 } > "$tmp"
 mv "$tmp" "$CONF"
 say

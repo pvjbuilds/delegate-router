@@ -440,7 +440,7 @@ def test_failed_snapshot_keeps_the_last_one_and_never_shows_the_key():
 def test_routes_prints_only_route_lines_offline():
     out = routes({"gpt-6-sol-high": (70, 10), "claude-opus-6-medium": (75, 10)}, "<code>claude-opus-6</code>")
     calls.unlink(missing_ok=True)
-    assert all(line.startswith("delegate-router: ROUTE") for line in out.splitlines()) and out, out
+    assert all(line.startswith(("delegate-router: ROUTE", "delegate-router: UPGRADE")) for line in out.splitlines()) and out, out
     assert "installed CLIs" not in watch("routes") and not calls.exists()
     watch("ack")
     assert "ROUTE" not in watch("routes")
@@ -517,7 +517,7 @@ def test_applied_override_is_the_holder_and_its_bench_gate():
     out = again({"gpt-6-sol-high": (70, 10), "claude-opus-6-medium": (75, 10), "claude-opus-7-medium": (80, 10)},
                 AUTO_ROUTE="1")
     assert "-> claude-opus-6 medium (applied)" in out, out
-    assert "claude-opus-7" not in out, out  # scores higher but costs more per task on our bench
+    assert not [x for x in out.splitlines() if "ROUTE" in x.split(":")[1] and "claude-opus-7" in x], out  # scores higher but costs more per task on our bench
     out = again({"gpt-6-sol-high": (76, 10), "claude-opus-6-medium": (75, 25)}, AUTO_ROUTE="1")
     assert "override claude-opus-6 medium dropped; back to ROUTING.md (gpt-6-sol high)." in out, out
     assert "(applied)" not in out, out
@@ -526,7 +526,7 @@ def test_applied_override_is_the_holder_and_its_bench_gate():
 def test_table_skips_unsafe_candidates():
     (skill / "ROUTING.md").write_text(TABLE.replace("`codex` · `gpt-6-sol`", "`bash` · `gpt-6-sol`")
                                       .replace("high<br>medium", "xhigh<br>medium"))
-    assert mw_module().table() == {"Bulk code": [("claude-opus-5-5", "medium", "opus-implementer")]}
+    assert mw_module().table()["Bulk code"] == [("claude-opus-5-5", "medium", "opus-implementer")]
     (skill / "ROUTING.md").write_text(TABLE.replace("`gpt-6-sol`", "`rm -rf ~`"))
     assert mw_module().table()["Bulk code"][0][0] == "claude-opus-5-5"
 
@@ -797,6 +797,26 @@ def test_a_failed_snapshot_is_reported_once_and_cleared_when_it_works():
     assert "scores:" not in out and "(proposed)" in out, out
 
 
+def test_no_network_says_so_and_retries_within_the_hour():
+    routes({"gpt-6-sol-high": (70, 10)})  # 6 Dec 2026: a check during sleep failed with a bare URLError for 12 h
+    st = json.loads((tmp / "state/state.json").read_text())
+    st["snapshot"]["at"], st["last_run"] = "2026-12-05", 0
+    (tmp / "state/state.json").write_text(json.dumps(st))
+    watch("run", DELEGATE_ROUTER_AA_URL="https://no-such-host.invalid/m", **KEY)
+    out = watch("routes")
+    assert ("scores: score host not found (asleep or offline?); routes not re-checked; next check due in 1 h; "
+            "last good scores from 2026-12-05") in out, out
+    due_in = json.loads((tmp / "state/state.json").read_text())["last_run"] + 12 * 3600 - time.time()
+    assert 3500 < due_in <= 3600, due_in
+
+
+def test_a_network_error_with_a_live_dns_names_its_cause_and_waits_the_full_interval():
+    routes({"gpt-6-sol-high": (70, 10)})
+    watch("run", DELEGATE_ROUTER_AA_URL="https://127.0.0.1:9/m", **KEY)
+    assert "scores: Artificial Analysis failed (URLError ConnectionRefusedError)" in watch("routes")
+    assert json.loads((tmp / "state/state.json").read_text())["last_run"] > time.time() - 60
+
+
 def test_an_empty_or_plain_http_score_source_is_reported_and_keeps_the_last_snapshot():
     routes({"gpt-6-sol-high": (70, 10), "claude-opus-6-medium": (75, 10)}, "<code>claude-opus-6</code>")
     before = json.loads((tmp / "state/state.json").read_text())["snapshot"]
@@ -927,6 +947,27 @@ def test_aa_v2_free_endpoint_is_read_page_by_page_with_a_blended_price():
     assert snap["scores"]["b-high"]["reasoning"] == 55 and snap["scores"]["b-high"]["price"] == 2.0, snap
 
 
+def test_bench_reads_a_gemini_models_effort_from_its_id():
+    assert bench_module().effort_of("gemini-helium-high", "medium") == "high"
+    assert bench_module().effort_of("claude-opus-5-6", "medium") == "medium"
+
+
+def test_a_cli_that_dies_stops_the_bench_but_keeps_the_finished_rows():
+    root = tmp / "b"
+    for t in ("1-a", "2-b"):
+        (root / "tasks" / t / "work").mkdir(parents=True)
+        (root / "tasks" / t / "check").mkdir()
+        (root / "tasks" / t / "prompt.md").write_text(t)
+        (root / "tasks" / t / "check/check.py").write_text("")
+    shutil.copy(REPO / "bench/bench.py", root)
+    cli = stub(bindir / "agy3", 'case "$*" in *2-b*) echo "not signed in" >&2; exit 1;; esac\n')
+    r = subprocess.run([sys.executable, str(root / "bench.py"), "agy", "gemini-4-flash-high"], env={**BASE, "AGY_BIN": cli},
+                       capture_output=True, text=True)
+    assert r.returncode == 1 and "agy failed on 2-b: not signed in" in r.stderr, r.stderr
+    rows = (root / "results.tsv").read_text().splitlines()[1:]
+    assert len(rows) == 1 and "\thigh\t1-a\tPASS\t" in rows[0], rows
+
+
 def test_bench_counts_codex_reasoning_once():
     # Codex's output_tokens already include reasoning: total_tokens = input + output in 38/38 session logs (27 Nov 2026)
     b = bench_module()
@@ -991,6 +1032,407 @@ def test_an_unread_catalog_keeps_the_override_but_an_uninstalled_cli_drops_it():
     assert "dropped" not in unread_claude_override(), "claude installed, catalog unread: the override stays"
     assert "override claude-opus-6 medium dropped" in unread_claude_override(CLAUDE_BIN=str(tmp / "no-claude"))
     assert "override 5 medium dropped" in unread_claude_override(5)  # a corrupt model from old state is gone
+
+
+
+# --- v1.7: day one, false alerts, every row ---
+
+def state(**patch):
+    st = json.loads((tmp / "state/state.json").read_text())
+    st.update(patch)
+    (tmp / "state/state.json").write_text(json.dumps(st))
+    return st
+
+
+def test_words_after_gpt_are_never_releases_and_a_repeated_name_is_not_news():
+    fresh(TABLE)
+    text = "<p>gpt-6-for everyone.</p>" + "x " * 900 + "<p>gpt-6-for teams, and gpt-5-lowers cost.</p>"
+    notes.write_text(text)
+    state(seen={})
+    watch("run")  # baseline
+    watch("run")  # 23 Dec 2026: the second check announced every name that appears twice on a page
+    assert "NEW RELEASE" not in watch("status")
+    announce("<p>gpt-6-for students. gpt-6.1-models are here.</p>")
+    watch("run")  # new text, no Jev: neither a model in a CLI nor a newer version of a family we know
+    out = watch("status")
+    assert "gpt-6-for" not in out and "gpt-6-models" not in out, out
+    announce("<p>gpt-7-sol is here.</p>")
+    watch("run")
+    assert "NEW RELEASE gpt-7-sol (codex)" in watch("status")
+
+
+def test_a_repeated_name_costs_no_jev_call_on_the_next_run():
+    fresh(TABLE)
+    notes.write_text("<p>gpt-6-nova one.</p>" + "x " * 900 + "<p>gpt-6-nova two.</p>")
+    state(seen={})
+    watch("run", **ON)
+    watch("run", **ON)
+    assert "jev" not in calls.read_text()
+
+
+def test_day_one_names_what_the_map_misses_and_nothing_older():
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    (skill / "ROUTING.md").write_text(TABLE)
+    notes.write_text("")
+    page.write_text(" ".join("<code>claude-{}</code>".format(m) for m in
+                             ("opus-4-8", "opus-5-5", "opus-5-6", "mythos-5", "mythos-5-2")))
+    watch("run")
+    line = [x for x in watch("status").splitlines() if "not in ROUTING.md yet" in x or "UPGRADE" in x]
+    out = "\n".join(line)
+    assert "claude-mythos-5-2" in out and "claude-opus-5-6" in out, out
+    for old in ("claude-opus-4-8", "mythos-5,", "gemini-3.8-flash-high", "gpt-6-sol"):
+        assert old not in out, out
+    watch("ack")
+    assert "claude-mythos-5-2" not in watch("status")
+
+
+def test_a_gemini_row_fails_over_when_agy_drops_the_model_and_is_never_scored():
+    table = TABLE + ("| **Media** | 1. Old<br>2. Opus | `agy` · `gemini-3-flash-high`<br>`opus-implementer` · "
+                     "`claude-opus-5-5` | (in the ID)<br>medium |\n")
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    scores({"gpt-6-sol-high": (70, 10)})
+    (skill / "ROUTING.md").write_text(table)
+    page.write_text("<code>claude-opus-5-5</code>")
+    notes.write_text("")
+    watch("run", **KEY)
+    out = watch("routes")
+    assert "ROUTE Media: gemini-3-flash-high high -> claude-opus-5-5 medium (applied)" in out, out
+    assert "ROUTE Images" not in out and "not judged" not in out, out
+
+
+
+# --- v1.7: same-family upgrades ---
+UP = {"AUTO_UPGRADE": "1"}
+OPUS = "<code>claude-opus-5-5</code><code>claude-opus-5-6</code>"
+
+
+def upgrade(page_models=OPUS, rows=None, keep=False, table=TABLE, **env):
+    if not keep:
+        shutil.rmtree(tmp / "state", ignore_errors=True)
+        bench.unlink(missing_ok=True)
+        calls.unlink(missing_ok=True)
+    scores(rows or {"gpt-6-sol-high": (70, 10)})
+    (skill / "ROUTING.md").write_text(table)
+    page.write_text(page_models)
+    notes.write_text("")
+    watch("run", **{**KEY, **env})
+    return watch("routes", **env)
+
+
+def test_a_newer_version_of_a_routed_model_takes_over_after_one_test_call():
+    out = upgrade(**UP)
+    assert "UPGRADE claude-opus-5-5 -> claude-opus-5-6 (applied)" in out, out
+    assert calls.read_text().count("claude -p --model claude-opus-5-6") == 1
+    out = upgrade(keep=True, **UP)
+    assert "(applied)" in out and calls.read_text().count("claude -p") == 1, "a passed test call is remembered"
+    assert "claude-opus-5-6" not in [x for x in watch("status", **UP).splitlines() if "not in ROUTING.md yet" in x]
+
+
+def test_without_the_setting_an_upgrade_is_only_offered_and_nothing_is_called():
+    out = upgrade()
+    assert "UPGRADE claude-opus-5-5 -> claude-opus-5-6 (available)" in out and "AUTO_UPGRADE=1" in out, out
+    assert "claude -p" not in calls.read_text()
+    watch("ack")
+    assert "UPGRADE" not in watch("status")
+    assert "claude-opus-5-7 (available)" in upgrade(OPUS + "<code>claude-opus-5-7</code>", keep=True)
+
+
+def test_switching_the_setting_off_undoes_an_upgrade_at_once():
+    upgrade(**UP)
+    assert "(applied)" not in watch("routes", AUTO_UPGRADE="0")
+
+
+def test_a_model_that_does_not_answer_is_skipped_and_retried_after_a_day():
+    dumb = stub(bindir / "claude-dumb", f"""echo claude "$@" >> {calls}
+case "$*" in *5-7*) exit 1;; *) echo ok;; esac
+""")
+    env = {**UP, "CLAUDE_BIN": dumb}
+    both = OPUS + "<code>claude-opus-5-7</code>"
+    assert "claude-opus-5-5 -> claude-opus-5-6 (applied)" in upgrade(both, **env)
+    tried = lambda: calls.read_text().count("--model claude-opus-5-7")  # noqa: E731
+    assert tried() == 1, calls.read_text()
+    upgrade(both, keep=True, **env)
+    assert tried() == 1, "no second call the same day"
+    st = json.loads((tmp / "state/state.json").read_text())
+    st["probes"]["claude-opus-5-7"][1] -= 25 * 3600
+    state(probes=st["probes"])
+    upgrade(both, keep=True, **env)
+    assert tried() == 2
+
+
+def test_an_upgrade_that_failed_the_older_models_bench_task_is_never_applied():
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    tsv([("claude-opus-5-5", "medium", "1", 50)])
+    bench.write_text(bench.read_text() + "2026-12-01\tclaude\tclaude-opus-5-6\tmedium\t1\tFAIL\t1\t50\t1\n")
+    assert "UPGRADE" not in upgrade(keep=True, **UP)
+
+
+def test_a_retired_model_with_a_newer_version_is_upgraded_not_failed_over():
+    table = TABLE.replace("gpt-6-sol", "gpt-5-sol")
+    out = upgrade(table=table, **UP)
+    assert "UPGRADE gpt-5-sol -> gpt-6-sol (applied)" in out and "ROUTE Bulk code" not in out, out
+
+
+def test_gemini_upgrades_keep_their_effort_and_unversioned_names_never_match():
+    agy = stub(bindir / "agy2", f"""echo agy "$@" >> {calls}
+if [ "$1" = -p ]; then echo ok; exit; fi
+for m in gemini-3.8-flash-high gemini-4-flash-low gemini-4-flash-high gemini-flash-high; do printf "$m\\tx\\n"; done
+""")
+    out = upgrade(AGY_BIN=agy, **UP)
+    assert "UPGRADE gemini-3.8-flash-high -> gemini-4-flash-high (applied)" in out, out
+
+
+def test_an_older_version_never_wins_a_route_back_from_its_upgrade():
+    tsv([("gpt-6-sol", "high", "1", 100), ("claude-opus-5-5", "medium", "1", 10)])
+    rows = {"gpt-6-sol-high": (70, 10), "claude-opus-5-5-medium": (90, 10), "claude-opus-5-6-medium": (60, 10)}
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    out = upgrade(rows=rows, keep=True, AUTO_ROUTE="1", **UP)
+    assert "UPGRADE claude-opus-5-5 -> claude-opus-5-6 (applied)" in out and "ROUTE Bulk code" not in out, out
+
+
+def test_a_family_the_map_never_routes_is_no_challenger_no_news_and_loses_an_old_override():
+    never = TABLE + "\nNever route: `claude-sonnet`\n"
+    tsv([("gpt-6-sol", "high", "1", 100), ("claude-sonnet-5-6", "medium", "1", 10)])
+    rows = {"gpt-6-sol-high": (70, 10), "claude-sonnet-5-6-medium": (90, 10)}
+    models = "<code>claude-opus-5-5</code><code>claude-sonnet-5-6</code>"
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    assert "-> claude-sonnet-5-6 medium (applied)" in upgrade(models, rows, keep=True, AUTO_ROUTE="1")
+    out = upgrade(models, rows, keep=True, table=never, AUTO_ROUTE="1")
+    assert "-> claude-sonnet" not in out and "override claude-sonnet-5-6 medium dropped" in out, out
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    upgrade(models, rows, keep=True, table=never)
+    assert "sonnet" not in watch("status")
+
+
+def test_a_new_default_in_the_map_ends_an_override_made_against_the_old_one():
+    tsv([("gpt-6-sol", "high", "1", 100), ("claude-opus-5-5", "medium", "1", 10)])
+    rows = {"gpt-6-sol-high": (70, 10), "claude-opus-5-5-medium": (90, 10)}
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    one = "<code>claude-opus-5-5</code>"
+    assert "ROUTE Bulk code: gpt-6-sol high -> claude-opus-5-5" in upgrade(one, rows, keep=True, AUTO_ROUTE="1")
+    out = upgrade(one, {"claude-opus-5-5-medium": (90, 10)}, keep=True, table=TABLE.replace("high<br>medium", "medium<br>medium"), AUTO_ROUTE="1")
+    assert "(applied)" not in out and "override claude-opus-5-5 medium dropped; back to ROUTING.md (gpt-6-sol medium)" in out, out
+
+
+# --- v1.7: self-update ---
+def clone(name, **env):
+    """An official repo at v1.7.0 (the real watcher in it) and a user's clone of it."""
+    root = tmp / name
+    up, mine = root / "official", root / "mine"
+    (up / "skills/delegate/scripts").mkdir(parents=True)
+    shutil.copy(SCRIPT, up / "skills/delegate/scripts")
+    (up / "skills/delegate/ROUTING.md").write_text(TABLE)
+    (up / ".gitignore").write_text("__pycache__/\n*.env\n")
+
+    def git(where, *a):
+        r = subprocess.run(["git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@t", *a], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+
+    def release(tag=None, **files):
+        for n, text in files.items():
+            (up / n.replace("__", ".")).write_text(text)
+        git(up, "add", "-A", "-f", "--", *[n.replace("__", ".") for n in files] or ["."])
+        git(up, "commit", "-qm", tag or "work")
+        if tag:
+            git(up, "tag", tag)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(up)], check=True)
+
+    git(up, "add", "-A")
+    git(up, "commit", "-qm", "v1.7.0")
+    git(up, "tag", "v1.7.0")
+    subprocess.run(["git", "clone", "-q", str(up), str(mine)], check=True, capture_output=True)
+
+    def run(swap="", **more):
+        e = {**BASE, "DELEGATE_ROUTER_STATE": str(root / "state"), "AUTO_UPDATE_SELF": "1", **env, **more}
+        w = str(mine / "skills/delegate/scripts")  # the real address is fixed in the code, so the test swaps it from inside
+        for cmd in ("run", "status"):
+            r = subprocess.run([sys.executable, "-Bc", "import sys; sys.path.insert(0, sys.argv[1]); import model_watch as m\n"
+                                "m.REPO = sys.argv[2]\n" + swap + "\nm.main(['x', sys.argv[3]])", w, str(up), cmd], env=e, capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+        return r.stdout
+    return up, mine, git, release, run
+
+
+def test_self_update_takes_only_a_released_tag_and_says_so():
+    up, mine, git, release, run = clone("a")
+    release(new="unreleased")
+    assert "self-update" not in run() and not (mine / "new").exists(), "an untagged commit is not a release"
+    release("v1.10.0", new="released")
+    release(later="unreleased")
+    assert "updated itself to v1.10.0" not in run(AUTO_UPDATE_SELF="0") and not (mine / "new").exists()
+    assert "updated itself to v1.10.0" in run()
+    assert (mine / "new").read_text() == "released" and not (mine / "later").exists()
+
+
+def test_self_update_ignores_tags_that_are_not_on_the_official_main():
+    up, mine, git, release, run = clone("b")
+    git(mine, "commit", "-q", "--allow-empty", "-m", "x")
+    git(mine, "tag", "v9.0.0")
+    git(mine, "reset", "-q", "--hard", "HEAD~1")
+    git(up, "checkout", "-qb", "side")
+    release("v8.0.0", bad="off main")
+    git(up, "checkout", "-q", "main")
+    before = git(mine, "rev-parse", "HEAD")
+    assert "self-update" not in run() and git(mine, "rev-parse", "HEAD") == before
+    assert "self-update: origin is not https://github.com/pvjbuilds/delegate-router" in run(
+        "import importlib; importlib.reload(m)", DELEGATE_ROUTER_REPO=str(up)), "the environment can't point it elsewhere"
+
+
+def test_self_update_never_touches_local_work():
+    up, mine, git, release, run = clone("c")
+    release("v1.8.0", new="n", secret__env="theirs")
+    (mine / "secret.env").write_text("mine")  # ignored by git, so a plain merge would overwrite it
+    assert "self-update: git would not fast-forward" in run() and (mine / "secret.env").read_text() == "mine"
+    (mine / "secret.env").unlink()
+    (mine / ".gitignore").write_text("edited")
+    assert "self-update: tracked files have local edits" in run() and not (mine / "new").exists()
+    git(mine, "commit", "-qam", "own work")
+    assert "self-update: this clone has its own commits" in run() and not (mine / "new").exists()
+    git(mine, "checkout", "-qb", "topic")
+    assert "self-update: not on the main branch" in run()
+    git(mine, "checkout", "-q", "main")
+    git(mine, "reset", "-q", "--hard", "HEAD~1")
+    git(mine, "remote", "set-url", "origin", "https://example.com/fork")
+    assert "self-update: origin is not" in run() and not (mine / "new").exists()
+
+
+
+def test_self_update_checks_the_branch_again_after_the_download():
+    up, mine, git, release, run = clone("d")
+    release("v1.8.0", new="n")
+    swap = ("real = m.call\n"
+            "def call(argv, *a, **k):\n"
+            "    r = real(argv, *a, **k)\n"
+            "    if 'fetch' in argv: real(['git', '-C', {!r}, 'checkout', '-qb', 'topic'], 9)\n"
+            "    return r\n"
+            "m.call = call").format(str(mine))
+    assert "self-update: not on the main branch" in run(swap) and not (mine / "new").exists()
+
+
+def test_a_page_full_of_versions_costs_at_most_three_calls_a_run():
+    dumb = stub(bindir / "claude-no", f'echo claude "$@" >> {calls}\nexit 1\n')
+    page_models = OPUS + "".join("<code>claude-opus-6-{}</code>".format(i) for i in range(40))
+    upgrade(page_models, CLAUDE_BIN=dumb, **UP)
+    assert calls.read_text().count("claude -p") == 3
+
+
+def test_a_fallback_route_keeps_the_maps_own_id_so_upgrades_can_be_switched_off():
+    table = TABLE.replace("gpt-6-sol", "gpt-6-gone")
+    out = upgrade(table=table, **UP)
+    assert "ROUTE Bulk code: gpt-6-gone high -> claude-opus-5-5 medium (applied)" in out, out
+    assert "UPGRADE claude-opus-5-5 -> claude-opus-5-6 (applied)" in out, out
+    out = watch("routes", AUTO_UPGRADE="0")
+    assert "claude-opus-5-6 medium" not in out and "claude-opus-5-6 (applied)" not in out, out
+
+
+def test_a_release_and_an_upgrade_share_one_test_call():
+    upgrade("<code>claude-opus-5-5</code>")
+    page.write_text(OPUS)
+    notes.write_text("<p>claude-opus-5-6 is here.</p>")
+    watch("run", **KEY, **ON, **UP)
+    out = watch("status", **UP)
+    assert "claude-opus-5-6 (claude): probe passed" in out and "UPGRADE" in out, out
+    assert calls.read_text().count("--model claude-opus-5-6") == 1
+
+
+def test_a_version_that_failed_what_the_current_one_passed_is_vetoed():
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    head = "date\tcli\tmodel\teffort\ttask\tresult\tseconds\tinput_tokens\toutput_tokens\n"
+    row = "2026-12-01\tclaude\t{}\tmedium\t{}\t{}\t1\t50\t1\n"
+    bench.write_text(head + row.format("claude-opus-5-6", "2", "PASS") + row.format("claude-opus-5-7", "2", "FAIL"))
+    assert "claude-opus-5-5 -> claude-opus-5-6 (applied)" in upgrade(OPUS + "<code>claude-opus-5-7</code>", keep=True, **UP)
+    assert "exact ID only" in watch("routes", **UP), "the newest-Opus alias would open the vetoed one"
+
+
+def test_a_map_that_changed_since_the_last_run_silences_old_route_lines():
+    tsv([("gpt-6-sol", "high", "1", 100), ("claude-opus-5-5", "medium", "1", 10)])
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    rows = {"gpt-6-sol-high": (70, 10), "claude-opus-5-5-medium": (90, 10)}
+    assert "(applied)" in upgrade("<code>claude-opus-5-5</code>", rows, keep=True, AUTO_ROUTE="1")
+    (skill / "ROUTING.md").write_text(TABLE.replace("high<br>medium", "low<br>medium"))
+    assert "(applied)" not in watch("routes")
+    (skill / "ROUTING.md").write_text(TABLE + "\nNever route: `claude-opus`\n")
+    assert "(applied)" not in watch("routes")
+
+
+def test_a_refused_model_steps_back_until_it_answers_again():
+    upgrade(**UP)
+    assert "using the older one" in watch("refused", "claude-opus-5-6", **UP)
+    assert "(applied)" not in watch("routes", **UP)
+    assert "(applied)" not in upgrade(keep=True, **UP) and calls.read_text().count("claude -p") == 1
+    assert "not an upgrade" in watch("refused", "rm -rf ~", **UP)
+
+
+
+def test_release_probes_and_upgrades_share_the_three_calls():
+    dumb = stub(bindir / "claude-no2", f'echo claude "$@" >> {calls}\nexit 1\n')
+    upgrade("<code>claude-opus-5-5</code>")
+    page.write_text(OPUS + "<code>claude-opus-6-1</code>")
+    notes.write_text(" ".join("<p>claude-opus-{}-0 is here.</p>".format(i) for i in range(7, 12)))
+    watch("run", **{**KEY, **ON, **UP, "CLAUDE_BIN": dumb})
+    assert calls.read_text().count("claude -p") == 3, calls.read_text()
+    assert "not probed" in watch("status")
+
+
+def test_a_failure_against_a_version_no_longer_listed_still_vetoes():
+    shutil.rmtree(tmp / "state", ignore_errors=True)
+    row = "2026-12-01\tclaude\t{}\tmedium\t2\t{}\t1\t50\t1\n"
+    bench.write_text("date\tcli\tmodel\teffort\ttask\tresult\tseconds\tinput_tokens\toutput_tokens\n"
+                     + row.format("claude-opus-5-6", "PASS") + row.format("claude-opus-5-7", "FAIL"))
+    assert "UPGRADE" not in upgrade("<code>claude-opus-5-5</code><code>claude-opus-5-7</code>", keep=True, **UP)
+
+
+def test_an_upgrade_line_stops_at_once_when_the_map_or_the_bench_turns_against_it():
+    upgrade(**UP)
+    (skill / "ROUTING.md").write_text(TABLE + "\nNever route: `claude-opus-5-6`\n")
+    assert "UPGRADE" not in watch("routes", **UP)
+    (skill / "ROUTING.md").write_text(TABLE)
+    row = "2026-12-01\tclaude\t{}\tmedium\t2\t{}\t1\t50\t1\n"
+    bench.write_text("date\tcli\tmodel\teffort\ttask\tresult\tseconds\tinput_tokens\toutput_tokens\n"
+                     + row.format("claude-opus-5-5", "PASS") + row.format("claude-opus-5-6", "FAIL"))
+    assert "UPGRADE" not in watch("routes", **UP)
+
+
+def test_versions_that_never_answer_do_not_starve_the_other_families():
+    dumb = stub(bindir / "claude-no3", f'echo claude "$@" >> {calls}\nexit 1\n')
+    env = {**UP, "CLAUDE_BIN": dumb}
+    many = OPUS + "<code>claude-opus-6-1</code><code>claude-opus-6-2</code>"
+    table = TABLE.replace("gpt-6-sol", "gpt-5-sol")
+    assert "gpt-6-sol (applied)" not in upgrade(many, table=table, **env)
+    st = json.loads((tmp / "state/state.json").read_text())
+    state(probes={m: [ok, at - 25 * 3600] for m, (ok, at) in st["probes"].items()})
+    assert "UPGRADE gpt-5-sol -> gpt-6-sol (applied)" in upgrade(many, keep=True, table=table, **env)
+
+
+def test_a_refusal_is_kept_while_a_check_is_running():
+    import fcntl
+    upgrade(**UP)
+    with open(tmp / "state/run.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert "using the older one" in watch("refused", "claude-opus-5-6", **UP)
+    assert "(applied)" not in watch("routes", **UP)
+
+
+
+def test_odd_upgrade_state_never_crashes_status():
+    upgrade(**UP)
+    for bad in ({"probes": {"claude-opus-5-6": [True, "x"]}}, {"probes": 5}, {"upgrades": [1]}, {"upgrades": {"claude-opus-5-5": {"model": 5}}},
+                {"routes": {"Bulk code": 7}}, {"acked": None}):
+        state(**bad)
+        watch("status", **UP)
+    (tmp / "state/refused").write_text("junk\n\tx\n")
+    watch("status", **UP)
+
+
+
+def test_a_long_check_never_drops_an_upgrade_that_already_answered():
+    upgrade(**UP)
+    notes.write_text("<p>gpt-6.2-sol is available in Codex.</p>")
+    state(last_run=0)
+    watch("run", BREW_SLEEP="5", DELEGATE_ROUTER_BUDGET="9", **{**KEY, **ON, **UP})  # past half the time when it looks again
+    assert "brew upgrade" in calls.read_text()
+    assert "UPGRADE claude-opus-5-5 -> claude-opus-5-6 (applied)" in watch("routes", **UP)
 
 
 if __name__ == "__main__":

@@ -19,20 +19,29 @@ out="$(bash "$REPO/install.sh" --yes)"
 [ "$(readlink "$HOME/.agents/skills/delegate")" = "$REPO/skills/delegate" ] || fail "codex link"
 [ "$(readlink "$HOME/.claude/agents/opus-implementer.md")" = "$REPO/agents/opus-implementer.md" ] || fail "agent link"
 grep -qx BACKGROUND=1 "$CONF" && grep -qx AUTO_UPDATE_CLI=0 "$CONF" && grep -qx JEV=0 "$CONF" || fail "defaults: $(cat "$CONF")"
+grep -qx AUTO_UPGRADE=1 "$CONF" && grep -qx AUTO_UPDATE_SELF=0 "$CONF" || fail "upgrade defaults: $(cat "$CONF")"
+echo "$out" | grep -q "AUTO_UPGRADE=0 in" || fail "--yes does not say upgrades are on and how to stop them"
 echo "$out" | grep -q network_access || fail "codex network snippet missing"
 ok defaults_link_both_hosts_and_write_safe_config
 
 echo "CODEX_BIN=/opt/codex" >> "$CONF"
-# answers: Claude Code, Codex, background, auto-update, Jev
-out="$(printf 'y\ny\nn\ny\ny\n' | bash "$REPO/install.sh")"
+# answers: Claude Code, Codex, background, auto-update, Jev, upgrades, self-update
+out="$(printf 'y\ny\nn\ny\ny\nn\ny\n' | bash "$REPO/install.sh")"
 grep -qx BACKGROUND=0 "$CONF" && grep -qx AUTO_UPDATE_CLI=1 "$CONF" && grep -qx JEV=1 "$CONF" || fail "answers: $(cat "$CONF")"
+grep -qx AUTO_UPGRADE=0 "$CONF" && grep -qx AUTO_UPDATE_SELF=1 "$CONF" || fail "upgrade answers: $(cat "$CONF")"
 grep -qx CODEX_BIN=/opt/codex "$CONF" || fail "user line dropped"
 case "$out" in *NEVERPRINT*) fail "key printed" ;; esac
 echo "$out" | grep -q "TYPESAFE_API_KEY is set" || fail "key presence not reported"
 ok answers_are_saved_and_the_key_is_never_printed
 
+grep -v '^AUTO_UP' "$CONF" > "$T/old" && cp "$CONF" "$T/keep" && cat "$T/old" > "$CONF"  # a config from v1.6
 bash "$REPO/install.sh" --yes < /dev/null > /dev/null
-grep -qx BACKGROUND=0 "$CONF" && grep -qx JEV=1 "$CONF" || fail "re-run lost earlier answers"
+grep -qx AUTO_UPGRADE=0 "$CONF" || fail "--yes switched upgrades on for an existing install"
+cat "$T/keep" > "$CONF"
+ok yes_never_switches_upgrades_on_for_an_existing_install
+
+bash "$REPO/install.sh" --yes < /dev/null > /dev/null
+grep -qx BACKGROUND=0 "$CONF" && grep -qx JEV=1 "$CONF" && grep -qx AUTO_UPGRADE=0 "$CONF" && grep -qx AUTO_UPDATE_SELF=1 "$CONF" || fail "re-run lost earlier answers"
 [ "$(grep -c '^JEV=' "$CONF")" = 1 ] || fail "duplicate keys"
 ok rerun_keeps_earlier_answers
 

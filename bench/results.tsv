@@ -67,3 +67,32 @@ date	cli	model	effort	task	result	seconds	input_tokens	output_tokens	cached_toke
 2026-11-27 07:42	agy	gemini-3.8-flash-high	high	5-extract	PASS	53			
 2026-11-27 07:48	agy	gemini-3.8-flash-high	high	6-bugfix	PASS	344			
 2026-11-27 07:51	agy	gemini-3.8-flash-high	high	8-image	PASS	199			
+2026-12-14 11:11	codex	gpt-6.3-astra	low	7-bisect	PASS	32	91584	497	79232
+2026-12-14 11:12	codex	gpt-6.3-astra	low	9-semver	PASS	43	124143	1246	109824
+2026-12-14 11:12	codex	gpt-6.3-astra	low	10-migrate	PASS	35	91732	725	78976
+2026-12-14 11:15	codex	gpt-6.3-astra	high	7-bisect	PASS	43	198125	956	172416
+2026-12-14 11:17	codex	gpt-6.3-astra	high	9-semver	PASS	78	281318	2369	254208
+2026-12-14 11:18	codex	gpt-6.3-astra	high	10-migrate	PASS	56	299792	1475	268544
+2026-12-14 11:18	codex	gpt-6.2-astra	high	7-bisect	PASS	40	166979	812	142848
+2026-12-14 11:19	codex	gpt-6.2-astra	high	9-semver	PASS	66	204234	1896	181248
+2026-12-14 11:20	codex	gpt-6.2-astra	high	10-migrate	PASS	50	197665	910	175104
+2026-12-19 18:16	codex	gpt-6.3-astra	low	1-function	PASS	28	63552	361	53126
+2026-12-19 18:16	codex	gpt-6.3-astra	low	2-rename	PASS	32	88605	346	77068
+2026-12-19 18:16	codex	gpt-6.3-astra	low	3-tests	PASS	22	89690	478	77738
+2026-12-19 18:17	codex	gpt-6.3-astra	low	4-convert	PASS	25	66320	317	54953
+2026-12-19 18:17	codex	gpt-6.3-astra	low	5-extract	PASS	19	92342	296	79054
+2026-12-19 18:18	codex	gpt-6.3-astra	low	6-bugfix	PASS	45	69862	549	56659
+2026-12-19 18:18	codex	gpt-6.3-astra	low	7-bisect	PASS	23	88442	473	77052
+2026-12-19 18:19	codex	gpt-6.3-astra	low	8-image	PASS	18	68256	300	56444
+2026-12-19 18:19	codex	gpt-6.3-astra	low	9-semver	PASS	35	69689	1095	56669
+2026-12-19 18:20	codex	gpt-6.3-astra	low	10-migrate	PASS	26	90758	690	78202
+2026-12-23 00:58	agy	gemini-helium-high	high	1-function	PASS	27			
+2026-12-23 00:59	agy	gemini-helium-high	high	5-extract	PASS	25			
+2026-12-23 00:59	agy	gemini-helium-high	high	6-bugfix	PASS	45			
+2026-12-23 01:00	agy	gemini-helium-high	high	8-image	PASS	33			
+2026-12-23 01:01	claude	claude-opus-5-6	medium	9-semver	PASS	46	175698	4797	110100
+2026-12-23 01:02	claude	claude-opus-5-6	medium	7-bisect	PASS	38	438499	2413	372095
+2026-12-23 01:02	claude	claude-opus-5-6	medium	10-migrate	PASS	54	613979	4487	545499
+2026-12-23 01:03	claude	claude-opus-5-5	medium	9-semver	PASS	77	266198	6136	175096
+2026-12-23 01:03	claude	claude-opus-5-5	medium	7-bisect	PASS	70	869483	3205	779562
+2026-12-23 01:03	claude	claude-opus-5-5	medium	10-migrate	PASS	87	1059388	4699	965917

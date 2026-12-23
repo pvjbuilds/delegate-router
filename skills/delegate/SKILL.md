@@ -51,12 +51,16 @@ code.* Say so in one line and move on.
 ## 2. Pick the model
 
 1. **Check what's installed and new** (offline itself, under a second; with `BACKGROUND=1` it
-   may start a detached online check, at most every 12 h):
+   may start a detached online check, at most every 12 h, 1 h after one with no network):
    `python3 <this skill's folder>/scripts/model_watch.py status`
    It prints the delegate CLIs on this machine, and any new model release it found. If it
    reports something new, tell the user once in one line, then carry on with the current map.
    A line starting `delegate-router: ROUTE ... (applied)` replaces that ROUTING.md row's first
    candidate for this run; `(proposed)` lines are reported to the user, not acted on.
+   A line `UPGRADE <old> -> <new> (applied)` means: use the new ID, at the row's effort, wherever
+   ROUTING.md or a ROUTE line names the old one. If the new model is refused (no access, unknown
+   model; not a usage limit), run `model_watch.py refused <new>`, use the old one and say so.
+   `(available)` lines are reported once, not acted on.
 2. **The user named a model?** Use it. Done.
 3. **Otherwise read [ROUTING.md](ROUTING.md)** (same folder) and take the row that matches the
    task. Walk its candidates in order and take the first one that is **installed**, is
@@ -131,6 +135,9 @@ mkdir -p <tmp>/handoff && cd <tmp>/handoff && \
   < /dev/null > <tmp>/gemini-out.txt 2> <tmp>/gemini-err.txt
 ```
 
+- **End every packet with:** "Do not write a plan and do not ask for confirmation. Print the full
+  deliverable as your reply text now." In plan mode it otherwise writes a plan and stops to ask.
+- **Pre-flight:** `agy models | grep -q "<model>"`. Google retires model IDs without notice.
 - **Input files:** copy only the files it needs into the handoff folder, name them in the
   prompt, delete the copies afterwards. File content goes to Google.
 - **Code output:** end the spec with "Output ONLY code, no markdown fences, no commentary".
@@ -144,7 +151,9 @@ mkdir -p <tmp>/handoff && cd <tmp>/handoff && \
 
 - **Host is Claude Code:** use the Agent tool with `subagent_type: "opus-implementer"` and the
   full spec. **Don't pass `model`**: a per-call model overrides the agent definition
-  (Opus at medium effort). It spends Claude quota; what it saves is the host's context.
+  (Opus at low effort). One exception: an applied `UPGRADE claude-opus-…` line means pass
+  `model: "opus"`, which is the newest Opus; if the line says `exact ID only`, use the CLI form
+  below with `--model <the new ID>` instead. It spends Claude quota; what it saves is the host's context.
   It runs with **the host session's own permissions**, not a separate sandbox: the same
   prompts and rules as if the host did the edit. For OS-level confinement, turn on Claude
   Code's sandbox (`/sandbox`).
@@ -156,6 +165,8 @@ mkdir -p <tmp>/handoff && cd <tmp>/handoff && \
   cd <repo> && claude -p --agent opus-implementer --permission-mode acceptEdits \
     "$(cat <tmp>/packet.md)" < /dev/null > <tmp>/claude-out.md
   ```
+
+  After an applied `UPGRADE claude-opus-…` line, add `--model <the new ID>`.
 
   Codex's sandbox blocks network by default. **Don't approve the escalation**: an approved
   command runs outside the sandbox. Set `network_access = true` in `~/.codex/config.toml`
@@ -170,9 +181,11 @@ mkdir -p <tmp>/handoff && cd <tmp>/handoff && \
 
   ```bash
   cd <repo> && claude -p --restricted --strict-mcp-config --tools "Read,Grep,Glob" \
-    --model claude-opus-5-5 --effort medium --permission-mode plan --no-session-persistence \
+    --model claude-opus-5-6 --effort low --permission-mode plan --no-session-persistence \
     "$(cat <tmp>/packet.md)" < /dev/null > <tmp>/review.md
   ```
+
+  Put the new ID here too after an applied `UPGRADE claude-opus-…` line.
 
 ## 4. Write the spec
 

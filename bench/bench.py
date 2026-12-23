@@ -30,8 +30,14 @@ def command(cli, model, effort, prompt, cwd):
     if cli == "claude":
         # shortcut: Bash is limited to git and python3, enough for the current tasks; widen it if a task needs more.
         return [binary(cli), "-p", "--model", model, "--effort", effort, "--output-format", "json",
-                "--permission-mode", "acceptEdits", "--allowedTools", "Bash(git:*) Bash(python3:*)", prompt]
+                "--permission-mode", "acceptEdits", "--allowedTools", "Bash(git:*),Bash(python3:*)", "--", prompt]
     return [binary(cli), "-p", prompt, "--model", model, "--sandbox"]
+
+
+def effort_of(model, effort):
+    """A Gemini ID carries its own effort; agy has no effort flag, so the argument would only mislabel the row."""
+    tail = model.rsplit("-", 1)[-1]
+    return tail if model.startswith("gemini-") and tail in ("low", "medium", "high", "xhigh") else effort
 
 
 def tokens(stdout):
@@ -83,7 +89,9 @@ def setup(task, tmp):
 
 
 def check(task, tmp):
-    return subprocess.run([sys.executable, "-I", task / "check/check.py", tmp], capture_output=True, text=True)
+    # No .pyc files: ref/ copied over work/ can share its size and mtime, so Python would reuse the old bytecode.
+    return subprocess.run([sys.executable, "-I", "-B", task / "check/check.py", tmp], capture_output=True, text=True,
+                          env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
 
 
 def tasks(only):
@@ -92,14 +100,18 @@ def tasks(only):
 
 
 def run(cli, model, effort, only):
-    rows = []
+    rows, effort = [], effort_of(model, effort)
     for task in tasks(only):
         with tempfile.TemporaryDirectory() as tmp:
             setup(task, tmp)
             start = time.time()
             try:
-                out = subprocess.run(command(cli, model, effort, (task / "prompt.md").read_text(), tmp),
-                                     cwd=tmp, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL).stdout
+                proc = subprocess.run(command(cli, model, effort, (task / "prompt.md").read_text(), tmp),
+                                      cwd=tmp, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+                out = proc.stdout
+                # An error exit with no token count is a set-up fault (sign-in, bad flag), not a FAIL row.
+                if proc.returncode and tokens(out)[0] == "":
+                    sys.exit(f"{cli} failed on {task.name}: {(proc.stderr or out).strip()[:300]}")
             except subprocess.TimeoutExpired:
                 out = ""
             secs = round(time.time() - start)
@@ -107,8 +119,8 @@ def run(cli, model, effort, only):
             ok = "PASS" if result.returncode == 0 else "FAIL"
             inp, outp, cached = tokens(out)
             rows.append([datetime.now().strftime("%Y-%m-%d %H:%M"), cli, model, effort, task.name, ok, secs, inp, outp, cached])
+            write_log(HERE / "results.tsv", rows[-1:])  # row by row: a later failure never loses a paid run
             print("\t".join(map(str, rows[-1][4:9])), result.stderr.strip().splitlines()[-1:] if ok == "FAIL" else "", flush=True)
-    write_log(HERE / "results.tsv", rows)
     passed = sum(r[5] == "PASS" for r in rows)
     print(f"{model} {effort}: {passed}/{len(rows)} passed, {sum(r[6] for r in rows)} s")
 

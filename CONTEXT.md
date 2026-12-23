@@ -71,6 +71,12 @@ another model the user already pays for, picked from `skills/delegate/ROUTING.md
   bench `cached_tokens`); missing data on either side puts both on full rate. The figure is a mean per
   task, and a challenger must pass every task the holder passed. Codex follow-up rounds resume the
   session (SKILL.md).
+- 2026-12-23 (maintainer, a direct pick, "don't run any benchmarks"): Claude Opus 5.6 low is the Claude
+  delegate; GPT-6.2 Sol high takes Must be right; GPT-6.3 Astra runs at high; GPT-6.1 Terra medium keeps bulk
+  code; Claude Sonnet is never routed at any effort. A direct pick beats the bench rule and the route check.
+- 2026-12-23 (maintainer): the router must be self-updating for whoever installs it. A newer version of a routed model takes
+  over after one test call; a new kind of model waits for the map. Default yes at install (an existing install without the key
+  is only told). Self-update of the clone is off by default.
 - 2026-09-30: The installer prints the Codex `network_access` and SessionStart hook snippets
   instead of editing user settings.
 - Verified live 2026-09-30: `agy -p --model <slug> --sandbox` and the `claude -p
@@ -147,3 +153,14 @@ tagged releases; off by default; needs a cross-provider review), a bench task fo
 work, bench hardening (run model CLIs with integrations off, a stronger task 3, record CLI
 timeouts apart from check failures), keep custom Codex providers in delegate calls (`--ignore-user-config` drops them today),
 a generic "any CLI" delegate row, other main agents.
+
+2026-12-23: v1.7.0 (maintainer's go 2026-12-23 08:17): the watcher keeps routes current by itself. Measured on v1.6 first:
+a fresh install named no new model, a November install moved nothing, 0 of 5 rows could be scored on the free tier, and three
+Gemini rows pointed at a retired model. Now: same-family upgrades (`AUTO_UPGRADE`, `find_upgrades()`), every table row fails
+over, `day_one()`, no false releases, `Never route:`, `self_update()`. Routes are the maintainer's direct picks (see
+Decisions). Review: GPT-6.3 Astra high, three rounds (18, 13, 10 findings; design, build, fixes);
+the round 3 fixes were checked by Gemini 4 Hydrogen high (1 finding, fixed, that fix not re-reviewed). Mutation pass 22/22 (one miss got
+a test). Declined: default-yes upgrades on a new install (Astra wants opt-in; the maintainer's goal decides), persisting Jev verdicts
+early, dropping the `opus` alias (Claude Code's Agent tool takes no exact ID). Rows and causes: `docs/known-breaks.md`.
+Kept by design: self-update trusts the GitHub repository (no signed tags); a passed test call is remembered, and a delegate
+call the new model refuses falls back to the old one for that run (SKILL.md); upgrades are per model, not per effort.
