@@ -70,6 +70,7 @@ LEAD = 0.4             # Jev score that counts as a release; low on purpose, the
 NAME = re.compile(r"gpt-\d+(?:\.\d+)?-[a-z]+|claude-[a-z]+-\d+(?:-\d{1,2})?(?!\d)"
                   r"|gemini-\d+(?:\.\d+)?-[a-z]+(?:-lite)?", re.I)
 FAMILY = re.compile(r"(claude-[a-z]+)-(\d+)(?:-(\d{1,2}))?|(gpt|gemini)-(\d+)(?:\.(\d+))?-([a-z][a-z\-]*)")
+GPT_GEMINI = re.compile(r"(gpt|gemini)-(\d+)(?:\.(\d+))?(?![^-])")
 SAFE = re.compile(r"[a-z0-9][a-z0-9.\-]{1,63}")  # every printed name must match; page text is untrusted
 QUESTION = json.dumps({"new_model": {"type": "noul", "instructions":
     "Does this release note announce a new AI model that paying ChatGPT, Codex, Claude or Google AI Pro "
@@ -767,7 +768,7 @@ def background(st):
 def known(st):
     """Reviewed names: acknowledged ones plus every model ID ROUTING.md mentions, at any Gemini effort."""
     names = mapped()
-    return names | {base(n) for n in names} | set(st.get("acked") or [])
+    return names | {base(n) for n in names} | {n for n in st.get("acked") or [] if isinstance(n, str)}
 
 
 def mapped():
@@ -792,6 +793,25 @@ def newer(name, names):
     fam, ver = family(base(name))
     vers = [v for f, v in (family(base(n)) for n in names) if f == fam]
     return bool(fam and vers and ver > max(vers))
+
+
+def superseded(name, names, listed=False):
+    """History, not news: NAMES has a newer version of NAME's family. CLIs list retired models again and pages keep
+    naming them. A bare gpt-5.5 is held against every GPT. So is the generation of a name no CLI lists (gpt-5-lowers),
+    unless it is a newer version of a known family."""
+    if newer_in(name, names):
+        return True
+    m = GPT_GEMINI.match(name)
+    if not m:
+        return False
+    vers = [(int(x.group(2)), int(x.group(3) or 0)) for x in map(GPT_GEMINI.match, names) if x and x.group(1) == m.group(1)]
+    top, bare = max(vers, default=(0, 0)), m.end() == len(name)
+    return bare and (int(m.group(2)), int(m.group(3) or 0)) < top or not listed and int(m.group(2)) < top[0] and not newer(name, names)
+
+
+def newer_in(name, names):
+    fam, ver = family(base(name))
+    return bool(fam) and any(f == fam and v > ver for f, v in (family(base(n)) for n in names))
 
 
 def day_one(names):
@@ -847,6 +867,7 @@ def run(if_due=False):
     seen = st.setdefault("seen", {})
     releases = st.setdefault("releases", [])
     done = known(st) | {x["name"] for x in releases}
+    have = known(st) | {n for names in cat.values() for n in names}
     leads = []
     for url in NOTES:
         if time.time() > DEADLINE[0]:
@@ -863,7 +884,7 @@ def run(if_due=False):
             name = m.group().lower()
             ctx = text[max(0, m.start() - 700):m.start() + 800]
             h = hashlib.sha256(ctx.encode()).hexdigest()[:16]
-            if name in done or not SAFE.fullmatch(name) or h in page.get(name, []):
+            if name in done or not SAFE.fullmatch(name) or h in page.get(name, []) or superseded(name, have):
                 continue
             if page_first:  # first sight of a page only seeds the baseline
                 page.setdefault(name, []).append(h)  # every mention, or the second one is "news" next time
@@ -970,11 +991,13 @@ def status():
     clis = [c for c in ("claude", "codex", "agy") if binary(c)]
     print("delegate-router: installed CLIs: " + (", ".join(clis) or "none"))
     seen = known(st)
-    rel = [x for x in st.get("releases", []) if x.get("name") not in seen and SAFE.fullmatch(x.get("name", ""))]
+    have = seen | {n for names in st.get("catalog", {}).values() for n in names}
+    rel = [x for x in st.get("releases", []) if x.get("name") not in seen and SAFE.fullmatch(x.get("name", "")) and not superseded(x["name"], have)]
     for x in rel:
         print("delegate-router: NEW RELEASE {} ({}): {}".format(x["name"], x["cli"], x["verdict"]))
     up = {u["model"] for _, u in upgrades(st)}
-    new = [n for names in st.get("catalog", {}).values() for n in names if not {n, base(n)} & seen | {n} & up and not never(n) and SAFE.fullmatch(n)]
+    new = [n for names in st.get("catalog", {}).values() for n in names if not {n, base(n)} & seen | {n} & up and not never(n) and SAFE.fullmatch(n)
+           and not superseded(n, have, listed=True)]
     if new:
         print("delegate-router: new in your CLI catalogs, not in ROUTING.md yet: " + ", ".join(sorted(set(new))))
     age = map_age()

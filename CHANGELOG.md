@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.7.1 (2026-12-27)
+
+**Fixed**
+- Retired models are no longer reported as new. A CLI can list an old model again, and release notes keep naming old ones;
+  `status` announced both (`gpt-5.5`, `gpt-5.1-codex`, even `gpt-5-lowers` from a sentence about GPT-5 costs). Now a model is
+  skipped when a newer version of its family is known, or when no CLI lists it and it is a whole GPT or Gemini generation
+  behind. False lines saved by an earlier version disappear by themselves, and with Jev on, old names cost no call.
+
 ## v1.7.0 (2026-12-23)
 
 Coming from v1.6 or older: `git pull`, then run `./install.sh` once to turn the new settings on.

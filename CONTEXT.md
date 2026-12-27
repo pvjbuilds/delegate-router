@@ -164,3 +164,9 @@ a test). Declined: default-yes upgrades on a new install (Astra wants opt-in; th
 early, dropping the `opus` alias (Claude Code's Agent tool takes no exact ID). Rows and causes: `docs/known-breaks.md`.
 Kept by design: self-update trusts the GitHub repository (no signed tags); a passed test call is remembered, and a delegate
 call the new model refuses falls back to the old one for that run (SKILL.md); upgrades are per model, not per effort.
+
+2026-12-27: v1.7.1 (maintainer's go 2026-12-27 13:46): `superseded()` keeps retired models out of NEW RELEASE and "new in your CLI
+catalogs". Review: GPT-6.3 Astra high, one round, 5 findings: 2 fixed (Flash 3.9 hidden by Gemini 4, odd saved names), 3 kept
+(a CLI-listed tier nobody knows is still news; two pending versions of one family both show; an acknowledged Gemini model at another
+effort shows again, as before: `test_other_providers_update_themselves…` relies on it).
+Still shown until `ack`: same-generation words such as `gpt-6-for` that Jev let through.

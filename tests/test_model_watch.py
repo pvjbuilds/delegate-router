@@ -1435,6 +1435,50 @@ def test_a_long_check_never_drops_an_upgrade_that_already_answered():
     assert "UPGRADE claude-opus-5-5 -> claude-opus-5-6 (applied)" in watch("routes", **UP)
 
 
+# --- v1.7.1: retired models are history, not news ---
+
+def test_a_retired_model_a_cli_lists_again_is_not_new():
+    fresh(TABLE + "Listed: `gpt-6.1-terra`, `claude-mythos-5-2`\n")
+    st = state()
+    st["catalog"]["codex"] += ["gpt-5.5", "gpt-5.6-terra", "gpt-5.6-nova", "gpt-7"]  # 27 Dec 2026: Codex listed gpt-5.x again
+    st["catalog"]["claude"] = ["claude-mythos-5", "claude-mythos-5-1", "claude-opus-5-5"]
+    state(catalog=st["catalog"])
+    line = [x for x in watch("status").splitlines() if "new in your CLI catalogs" in x]
+    assert line and line[0].endswith("yet: gpt-5.6-nova, gpt-7"), line  # a tier nobody knows and a newer model stay news
+
+
+def test_a_release_note_about_an_older_generation_is_not_news_and_costs_no_jev_call():
+    fresh(TABLE)
+    notes.write_text("<p>gpt-5-lowers cost. gpt-5.1-codex and gpt-6-sol are here.</p>")
+    watch("run", **ON)
+    assert "jev" not in calls.read_text() and "NEW RELEASE" not in watch("status")
+    notes.write_text("<p>gpt-6-nova is available in Codex, and gemini-4-neon in Antigravity.</p>")  # same generation, unknown tier: still asked
+    watch("run", **ON)
+    out = watch("status")
+    assert "NEW RELEASE gpt-6-nova (codex)" in out and "NEW RELEASE gemini-4-neon (agy)" in out, out  # Gemini 4 is not older than GPT-6
+
+
+def test_stale_release_lines_saved_by_an_older_version_go_away():
+    fresh(TABLE)
+    row = {"cli": "codex", "verdict": "seen in release notes, not probed"}
+    state(releases=[{"name": n, **row} for n in ("gpt-5.1-codex", "gpt-5-lowers", "gpt-7-sol")])
+    out = watch("status")
+    assert out.count("NEW RELEASE") == 1 and "NEW RELEASE gpt-7-sol" in out, out
+
+
+def test_a_newer_version_of_an_older_line_is_still_news():
+    fresh(TABLE + "Listed: `gemini-4-hydrogen`\n")  # Flash 3.8 is mapped; Gemini 4 must not hide Flash 3.9
+    notes.write_text("<p>gemini-3.9-flash is available in Antigravity.</p>")
+    watch("run", **ON)
+    assert "NEW RELEASE gemini-3.9-flash (agy)" in watch("status")
+
+
+def test_bad_names_in_saved_state_never_crash_status():
+    fresh("Snapshot: 2099-01-01\n")
+    state(acked=[None, 5, "gemini-3.8-flash-high"], catalog={"codex": ["gpt-7-sol"]})
+    assert "yet: gpt-7-sol" in watch("status")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -43,6 +43,8 @@ No proxy, no API keys, no account with us. It runs on the coding CLIs you alread
   verifiable, contained), a never-delegate list (debugging, architecture, security code,
   anything under ~40 lines), and a delegate's "done" never counts as evidence.
 
+**New in v1.7.1:** retired models that a CLI lists again are no longer announced as new.
+
 **New in v1.7.0:** newer versions of a routed model take over after a test call, every row (not
 five of eight) moves on when a model is retired, a new install hears what the map misses on day
 one, and delegate-router can update itself if you allow it. **Coming from v1.6 or older? Run
